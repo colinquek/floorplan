@@ -31,7 +31,7 @@ Your edits to `architecture.json` and `descriptions/` are kept on every update. 
 - pin a note to a file;
 - add or change flows and the tour.
 
-Or just ask Claude or Codex ("rename 'Main server' to 'Shop API' on the floorplan").
+Or just ask Claude, Codex or OpenCode ("rename 'Main server' to 'Shop API' on the floorplan").
 
 A blueprint is edited the same way, through `plan.json` and `architecture.json`, or from the map with the Ask bar's **Change** switch. The plan's format is in [`blueprint.md`](../skills/floorplan/references/blueprint.md).
 

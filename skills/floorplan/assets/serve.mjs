@@ -170,23 +170,39 @@ const ENGINES = {
     find: () => resolveCli(given('codex') || [...which('codex'), ...codexApp()], ['@openai', 'codex', 'bin', 'codex.js']),
     run: codexRun,
   },
+  // OpenCode: `opencode run --format json`. No --output-schema, so answers are parsed from the final text
+  // like Claude's, and blueprint Change stays off (structured: false). Read-only is best-effort: the run
+  // carries a read-only instruction and the shipped plugin refuses edit/write/patch for the ask agent.
+  opencode: {
+    name: 'OpenCode', site: 'https://opencode.ai/docs', structured: false,
+    find: () => resolveCli(given('opencode') || [...which('opencode'), path.join(HOME, '.opencode', 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode')], ['opencode-ai', 'bin', 'opencode']),
+    run: opencodeRun,
+  },
 };
-// --engine (or FLOORPLAN_ENGINE) decides; otherwise the agent that built the map, then the others in order
+// --engine (or FLOORPLAN_ENGINE) decides; otherwise the agent that built the map, then the others in order.
+// OpenCode is never one of "the others": a machine that happens to have it installed must not start answering
+// a Claude Code or Codex map through it. It is used only when asked for, or when it built the map.
 const builtBy = (() => { try { return readJson(path.join(here, 'graph.json')).meta?.agent; } catch { return null; } })();
 const asked = opt('engine', process.env.FLOORPLAN_ENGINE);
 const isEngine = (k) => typeof k === 'string' && Object.hasOwn(ENGINES, k);
 const want = isEngine(asked) ? asked : isEngine(builtBy) ? builtBy : 'claude';
+const allowed = (k) => k !== 'opencode' || asked === 'opencode' || builtBy === 'opencode';
 let engine = null, cli = null;
-for (const k of isEngine(asked) ? [asked] : [want, ...Object.keys(ENGINES).filter((k) => k !== want)]) { cli = ENGINES[k].find(); if (cli) { engine = k; break; } }
+for (const k of (isEngine(asked) ? [asked] : [want, ...Object.keys(ENGINES).filter((k) => k !== want)]).filter(allowed)) { cli = ENGINES[k].find(); if (cli) { engine = k; break; } }
 const canChange = !engine || ENGINES[engine].structured;
-// Started from inside a Claude Code or Codex session? Don't let the CLI think it's nested in it.
+// Started from inside a Claude Code, Codex or OpenCode session? Don't let the CLI think it's nested in it.
 function cliEnv() {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^CLAUDE_?CODE_(SESSION|ENTRYPOINT|CHILD|MESSAGING|HOST|SDK)|^CLAUDECODE$|^CODEX_(THREAD_ID|SESSION_ID|TOOL_CALL_ID|CI$|SANDBOX)/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/^CLAUDE_?CODE_(SESSION|ENTRYPOINT|CHILD|MESSAGING|HOST|SDK)|^CLAUDECODE$|^CODEX_(THREAD_ID|SESSION_ID|TOOL_CALL_ID|CI$|SANDBOX)|^OPENCODE$|^OPENCODE_PID$/.test(k)) delete env[k];
   return env;
 }
 let version = null;
-if (cli) { try { version = execFileSync(cli.cmd, [...cli.args, '--version'], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch {} }
+if (cli) {
+  // OpenCode is a large single binary and can be slow to answer --version, especially on first run or a
+  // loaded machine; give it longer and never treat a slow answer as "not installed".
+  const probeMs = engine === 'opencode' ? 30000 : 15000;
+  try { version = execFileSync(cli.cmd, [...cli.args, '--version'], { encoding: 'utf8', timeout: probeMs, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch {}
+}
 
 // The page, the graph, and the instructions and answer schema (from query.mjs's inlined graph-query
 // code). Loaded at start and again whenever the map is rebuilt.
@@ -312,11 +328,15 @@ function describeCommand(command) {
   return 'Running a command';
 }
 function describeTool(name, input = {}) {
-  if (name === 'Bash') return describeCommand(input.command);
+  // OpenCode names its tools in lowercase (read, grep, glob, bash); Claude Code uses Read, Grep, Glob, Bash.
+  const n = String(name || '');
+  const key = /^(read|grep|glob|bash)$/i.test(n) ? n[0].toUpperCase() + n.slice(1) : n;
+  const file = input.file_path || input.filePath || input.path;
+  if (key === 'Bash') return describeCommand(input.command);
   // a long result the CLI saved to read back in parts lives outside the project
-  if (name === 'Read') return /[\\/]tool-results[\\/]/.test(input.file_path || '') ? 'Reading the rest of a long file' : `Reading ${rel(input.file_path)}`;
-  if (name === 'Grep') return `Searching code for "${input.pattern}"`;
-  if (name === 'Glob') return `Listing ${input.pattern}`;
+  if (key === 'Read') return /[\\/]tool-results[\\/]/.test(file || '') ? 'Reading the rest of a long file' : `Reading ${rel(file)}`;
+  if (key === 'Grep') return `Searching code for "${input.pattern}"`;
+  if (key === 'Glob') return `Listing ${input.pattern}`;
   return name;
 }
 function parseAnswer(ev) {
@@ -381,12 +401,46 @@ function codexRun(body, mode) {
     lastError: () => error,
   };
 }
+// OpenCode: `opencode run --format json`, answering from the final text event. It keeps real sessions, so a
+// follow-up resumes with --session instead of carrying the transcript by hand. There is no read-only sandbox
+// flag and no --output-schema, so the run is told to stay read-only and the answer is parsed like Claude's.
+function opencodeRun(body, mode) {
+  const question = String(body.question || '').slice(0, 4000);
+  const args = [...cli.args, 'run', '--format', 'json', '--dir', root];
+  if (body.session) args.push('--session', String(body.session));
+  if (model) args.push('--model', model);
+  let last = '', error = '', session = body.session || '';
+  return {
+    args, input: `You are answering questions about a codebase, read-only. Do not create, edit or delete any file, and do not run commands that change anything. ${mode.instructions}\n\nThe question:\n${question}`,
+    onEvent(ev, out) {
+      if (ev.sessionID) session = ev.sessionID;
+      if (ev.type === 'tool_use') {
+        const st = ev.part?.state || {};
+        if (st.status === 'completed' || st.status === 'error') out.progress(describeTool(ev.part?.tool, st.input || {}));
+      }
+      if (ev.type === 'text' && ev.part?.text) last = String(ev.part.text);
+      if (ev.type === 'error') error = String(ev.error?.message || ev.part?.error?.message || ev.message || error);
+    },
+    // OpenCode has no explicit "done" event in the stream; runAgent's close handler calls lastError() and,
+    // when nothing failed, we resolve from the final text there instead. Signal completion via onDone.
+    onDone(out) {
+      if (error) return out.fail(error);
+      if (!last) return out.fail('OpenCode returned no answer.');
+      out.answer({ ...parseAnswer({ result: last }), session });
+    },
+    lastError: () => error,
+  };
+}
 const CLOSED = Symbol('closed'); // the browser went away mid-request
 /** Runs the agent once for a request and resolves with its answer, streaming progress through `send`. */
 function runAgent(res, send, body) {
   return new Promise((resolve, reject) => {
     const run = ENGINES[engine].run(body, MODES[body.mode] || MODES.ask);
-    const child = spawn(cli.cmd, run.args, { cwd: root, env: cliEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    // OpenCode has no read-only sandbox flag, so the shipped plugin reads FLOORPLAN_ASK and refuses
+    // edit/write/patch for these runs only. Normal `opencode` sessions never see this variable.
+    const env = cliEnv();
+    if (engine === 'opencode') env.FLOORPLAN_ASK = '1';
+    const child = spawn(cli.cmd, run.args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const id = crypto.randomBytes(6).toString('hex');
     running.set(id, child);
     send('start', { id });
@@ -416,6 +470,9 @@ function runAgent(res, send, body) {
     child.on('error', (e) => out.fail(e.message));
     child.on('close', (code) => {
       running.delete(id);
+      // engines with an explicit completion event (claude, codex) already answered or failed; a non-zero
+      // exit after answering is ignored by `done`. OpenCode has no completion event, so it resolves here.
+      if (run.onDone) return run.onDone(out);
       out.fail(run.lastError?.() || stderr.trim() || `${engine} exited with code ${code}`);
     });
     // the browser went away (closed tab, Stop): don't leave the CLI working. Note req 'close' fires as soon as

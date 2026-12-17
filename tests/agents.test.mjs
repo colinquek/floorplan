@@ -1,4 +1,4 @@
-// Claude Code and Codex: the skill notices which one is running it, and the map remembers, so its
+// Claude Code, Codex and OpenCode: the skill notices which one is running it, and the map remembers, so its
 // Ask bar and "Fix with …" prompts name the right one. Only Claude Code gets the CLAUDE.local.md note.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,11 +15,22 @@ test('Codex is recognised by the variables it sets for every command', () => {
   assert.equal(detectAgent({}, { CLAUDECODE: '1' }), 'claude');
 });
 
+test('OpenCode is recognised by the variables it sets for every command', () => {
+  assert.equal(detectAgent({}, { OPENCODE: '1' }), 'opencode');
+  assert.equal(detectAgent({}, { OPENCODE_PID: '4242' }), 'opencode');
+  // an unrelated variable that merely starts the same way is not enough
+  assert.equal(detectAgent({}, { OPENCODE_HOME: '/x' }), 'claude');
+});
+
 test('--agent and FLOORPLAN_AGENT override the guess, and nonsense is ignored', () => {
   assert.equal(detectAgent({ agent: 'codex' }, {}), 'codex');
   assert.equal(detectAgent({ agent: 'Claude' }, { CODEX_THREAD_ID: 'abc' }), 'claude');
   assert.equal(detectAgent({}, { FLOORPLAN_AGENT: 'codex' }), 'codex');
   assert.equal(detectAgent({ agent: 'gpt' }, { CODEX_THREAD_ID: 'abc' }), 'codex');
+  // OpenCode wins over the Claude default, and an explicit choice beats its own variables
+  assert.equal(detectAgent({}, { OPENCODE: '1' }), 'opencode');
+  assert.equal(detectAgent({}, { FLOORPLAN_AGENT: 'opencode' }), 'opencode');
+  assert.equal(detectAgent({ agent: 'claude' }, { OPENCODE: '1' }), 'claude');
 });
 
 test('a map built under Codex records it, and leaves the project notes alone', () => {
@@ -29,6 +40,18 @@ test('a map built under Codex records it, and leaves the project notes alone', (
     const out = run('build.mjs', root, '--agent', 'codex');
     assert.equal(readGraph(root).meta.agent, 'codex');
     assert.match(out, /AGENT {2}Codex/);
+    assert.ok(!fs.existsSync(path.join(root, 'CLAUDE.local.md')), 'no CLAUDE.local.md');
+    assert.ok(!fs.existsSync(path.join(root, 'AGENTS.md')), 'no AGENTS.md');
+  } finally { cleanup(root); }
+});
+
+test('a map built under OpenCode records it, and leaves the project notes alone', () => {
+  const root = shopApp();
+  try {
+    run('scan.mjs', root);
+    const out = run('build.mjs', root, '--agent', 'opencode');
+    assert.equal(readGraph(root).meta.agent, 'opencode');
+    assert.match(out, /AGENT {2}OpenCode/);
     assert.ok(!fs.existsSync(path.join(root, 'CLAUDE.local.md')), 'no CLAUDE.local.md');
     assert.ok(!fs.existsSync(path.join(root, 'AGENTS.md')), 'no AGENTS.md');
   } finally { cleanup(root); }
@@ -79,6 +102,10 @@ test("open.mjs names the program that answers questions, even when another one a
   assert.equal(cliLabel('claude', '2.0.14 (Claude Code)'), 'the Claude Code CLI');
   assert.equal(cliLabel('claude', ''), 'the Claude Code CLI');
   assert.equal(cliLabel('codex', 'codex-cli 0.46.0'), 'Codex');
+  assert.equal(cliLabel('opencode', '1.19.6'), 'OpenCode');
+  assert.equal(cliLabel('opencode', ''), 'OpenCode');
+  // a wrapper installed as `opencode` says what it is in its --version
+  assert.equal(cliLabel('opencode', 'othertool v1.2.0'), 'othertool, found as the opencode command');
   // a wrapper installed as `claude` says what it is in its --version
   assert.equal(cliLabel('claude', 'devin 3000.11.238'), 'devin, found as the claude command');
   assert.equal(cliLabel('codex', 'othertool v1.2.0'), 'othertool, found as the codex command');

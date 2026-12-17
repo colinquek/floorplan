@@ -181,3 +181,48 @@ test('checksums tell an exact copy of a release from a changed one', async () =>
     assert.match(diff.out, /Not in the release:\n {2}skills\/floorplan\/scripts\/extra\.mjs/);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+// OpenCode has no marketplace, so it installs a plugin that runs automatically in a session — the one kind
+// of file this page warns about. It is pinned here: inert unless the map's server opts it in, and then it
+// only ever refuses, never acts.
+test('the OpenCode package is a read-only guard and nothing else', async () => {
+  const dir = path.join(REPO, '.opencode');
+  assert.deepEqual(allFiles(dir).sort(), ['commands/floorplan.md', 'plugin/floorplan.js'], `files installed for OpenCode. ${UPDATE}`);
+  const src = read(path.join(dir, 'plugin', 'floorplan.js'));
+  assert.deepEqual([...src.matchAll(/\b(spawn|exec|execFileSync|eval|fetch|import)\s*\(/g)].map((m) => m[1]), [], `the guard starts nothing, fetches nothing and evaluates nothing. ${UPDATE}`);
+  assert.doesNotMatch(src, /\brequire\s*\(|from\s+['"]node:/, `the guard imports nothing. ${UPDATE}`);
+
+  const { pathToFileURL } = await import('node:url');
+  const ask = await import(pathToFileURL(path.join(dir, 'plugin', 'floorplan.js')).href);
+  const run = async (env, tool, args) => {
+    const was = process.env.FLOORPLAN_ASK;
+    if (env) process.env.FLOORPLAN_ASK = env; else delete process.env.FLOORPLAN_ASK;
+    try {
+      const hooks = await ask.default({});
+      const hook = hooks['tool.execute.before'];
+      if (!hook) return 'no-hook';
+      await hook({ tool, args }, { tool, args });
+      return 'allowed';
+    } catch (e) {
+      return `refused: ${e.message}`;
+    } finally {
+      if (was === undefined) delete process.env.FLOORPLAN_ASK; else process.env.FLOORPLAN_ASK = was;
+    }
+  };
+  // an ordinary OpenCode session: no hooks at all, so nothing Floorplan wrote runs
+  assert.equal(await run(null, 'write', { content: 'x' }), 'no-hook', 'inert unless the map asks');
+  assert.equal(await run('0', 'write', { content: 'x' }), 'no-hook', 'only the map turns it on');
+  // an Ask run: writes are refused, and so is any shell command that isn't a map lookup
+  for (const tool of ['edit', 'write', 'patch', 'apply_patch', 'multiedit', 'multi_edit']) {
+    assert.match(await run('1', tool, { content: 'x' }), /^refused: /, tool);
+  }
+  const bash = (command) => run('1', 'bash', { command });
+  assert.equal(await bash('node floorplan/query.mjs find "refund"'), 'allowed');
+  assert.equal(await bash('node "/path with spaces/floorplan/query.mjs" show src/a.js'), 'allowed');
+  assert.equal(await bash('node floorplan/query.mjs overview && node floorplan/query.mjs find "x"'), 'allowed');
+  for (const command of ['rm -rf .', 'git commit -m x', 'node floorplan/query.mjs find x > out.txt', 'node -e "1"', 'echo hi', 'node floorplan/query.mjs find $(pwd)']) {
+    assert.match(await bash(command), /^refused: /, command);
+  }
+  // reading the source is how it answers, so those pass
+  for (const tool of ['read', 'grep', 'glob']) assert.equal(await run('1', tool, { path: 'src/a.js' }), 'allowed', tool);
+});

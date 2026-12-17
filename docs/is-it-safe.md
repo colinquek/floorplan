@@ -1,10 +1,10 @@
 # Is it safe to install?
 
-Plugins for Claude Code and Codex can run code on your computer, so it's worth asking. Some malicious plugins look harmless when you install them, then download and run something else later (a "stage two"). Floorplan is built so it can't do that, a test checks it on every change, and you can confirm all of it yourself.
+Plugins for Claude Code, Codex and OpenCode can run code on your computer, so it's worth asking. Some malicious plugins look harmless when you install them, then download and run something else later (a "stage two"). Floorplan is built so it can't do that, a test checks it on every change, and you can confirm all of it yourself.
 
 ## What Floorplan never does
 
-- **No hooks.** Hooks run code automatically on events in every session, which makes them a common hiding place. Floorplan has none.
+- **No hooks in Claude Code or Codex.** Hooks run code automatically on events in every session, which makes them a common hiding place. Floorplan has none, in either. (OpenCode has no marketplace and no hook file, so installing there copies one small plugin instead; it is described in [The OpenCode plugin](#the-opencode-plugin) and pinned by a test.)
 - **No MCP servers.** Floorplan has none, so it never starts a server that downloads its newest version with `npx`.
 - **No dependencies, no install scripts.** Nothing comes from npm, at install time or ever. Its `package.json` exists only to run the tests.
 - **Never downloads anything, and never runs code from the internet.** No `eval`, no loading code at run time, no encoded payloads.
@@ -21,15 +21,15 @@ Plugins for Claude Code and Codex can run code on your computer, so it's worth a
 - **The page enforces that itself.** Every map carries a Content-Security-Policy: only the page's own scripts run (each is allowed by its SHA-256 hash, computed when the page is written), and images and fonts can only come from inside the file. An **exported copy** may contact nothing at all (`connect-src 'none'`); `floorplan/index.html` and the page the map's server serves may contact only that local server (`connect-src 'self'`), for asking questions, live reload, flows and Export. So even if text from a repository ever slipped past the map's escaping and became script, it couldn't send the map anywhere. The copy made for the Claude app (`--artifact`) has no policy of its own, because the Claude app runs its own code in that page and applies its own rules.
 - **Reporting a false alarm is yours to send.** If you tick the box under **Not a problem** in Health, the map opens a new GitHub issue in your browser with the text filled in, shown to you first. Nothing goes anywhere unless you submit it there.
 
-Asking questions on the map runs Claude Code or Codex, which talk to Anthropic or OpenAI the way they always do, on your account. Floorplan itself sends nothing.
+Asking questions on the map runs Claude Code, Codex or OpenCode, which talk to Anthropic, OpenAI or whichever provider you have connected the way they always do, on your account. Floorplan itself sends nothing.
 
 ### The programs it runs
 
 | Program | When | Why |
 |---|---|---|
 | `git` | scan | Read-only: which files are tracked, the current branch and commit, what changed since the last map |
-| `where` (Windows) or `which` | starting the map's server | Finding the Claude Code or Codex CLI |
-| `claude` or `codex` | when you ask a question on the map | Answering it, read-only: `claude -p` limited to reading files and Floorplan's lookup script, or `codex exec --sandbox read-only` |
+| `where` (Windows) or `which` | starting the map's server | Finding the Claude Code, Codex or OpenCode CLI |
+| `claude`, `codex` or `opencode` | when you ask a question on the map | Answering it, read-only: `claude -p` limited to reading files and Floorplan's lookup script, `codex exec --sandbox read-only`, or `opencode run --format json` with the read-only guard in [The OpenCode plugin](#the-opencode-plugin) |
 | `node` | throughout | Running Floorplan's own scripts |
 | `cmd /c start`, `open` or `xdg-open` | opening the map | Opening the map's local address in your browser |
 
@@ -37,7 +37,20 @@ Each is started directly with its arguments, never as a command line for a shell
 
 ### What runs without asking
 
-In Claude Code, while the skill is in use, it pre-approves one kind of command: `node` running one of its own scripts, each named exactly (`scripts/build.mjs`, `describe.mjs`, `open.mjs`, `plan.mjs`, `recent.mjs`, `refresh.mjs`, `scan.mjs` and `status.mjs`). That list is fixed by the tests below. Anything else Claude does asks according to your permission settings, as usual. Codex asks according to your approval settings.
+In Claude Code, while the skill is in use, it pre-approves one kind of command: `node` running one of its own scripts, each named exactly (`scripts/build.mjs`, `describe.mjs`, `open.mjs`, `plan.mjs`, `recent.mjs`, `refresh.mjs`, `scan.mjs` and `status.mjs`). That list is fixed by the tests below. Anything else Claude does asks according to your permission settings, as usual. Codex asks according to your approval settings. OpenCode runs the skill's `node …` scripts as ordinary commands, and the map's server is a command like any other.
+
+### The OpenCode plugin
+
+OpenCode is the one host with no marketplace and no hook file: the only way to make its skill and `/floorplan` command available is to copy files into `~/.config/opencode`, and the only way to make the Ask bar read-only is a plugin, because `opencode run` has no read-only sandbox flag. So installing for OpenCode (`node tools/install-opencode.mjs`) copies three things: the skill, the `/floorplan` command, and `.opencode/plugin/floorplan.js`.
+
+That plugin is 41 lines, and a test checks every claim below about it:
+
+- **It does nothing at all unless the map's server asks it to.** It returns no hooks unless `FLOORPLAN_ASK=1`, which only the Ask bar's `opencode run` sets. Your ordinary OpenCode sessions are untouched by Floorplan.
+- **It only ever refuses.** It starts no program, opens no connection, imports nothing and evaluates nothing. Its whole effect is to throw an error when a tool call would change your files.
+- **What it refuses:** any edit, write, patch or multi-edit, and any shell command that is not a `node floorplan/query.mjs` lookup — so no redirects, no command substitution, no `rm`. That is the same allowlist Claude Code gets from `--allowedTools Bash(node floorplan/query.mjs:*)`.
+- **What it allows:** `read`, `grep` and `glob` on your source, and the map's lookup script. That is how it answers.
+
+If you would rather not have it at all, delete `~/.config/opencode/plugin/floorplan.js` (or run the installer with `--uninstall`). The map still opens and still answers; the Ask bar simply runs without the guard, so treat it as you would any other agent run.
 
 ### The workflow file
 
@@ -63,7 +76,8 @@ In Claude Code, while the skill is in use, it pre-approves one kind of command: 
 - start a program not in the table above, or start one through a shell;
 - use `eval`, load code at run time, or hide a long encoded string in the code;
 - add a script that would run without asking;
-- change the bundled layout engine, or add a vendored file.
+- change the bundled layout engine, or add a vendored file;
+- change what the OpenCode plugin can do — the files it installs, or anything in it that starts, fetches or evaluates.
 
 Each check was tested by planting exactly that kind of change and seeing it fail. A change to any of this has to change the test and this page together, in the open.
 
@@ -86,12 +100,17 @@ node floorplan-check/tools/checksums.mjs --check <installed folder>
 - **Claude Code:** `~/.claude/plugins/cache/floorplan/floorplan/<version>`
 - **Codex:** `~/.codex/plugins/cache/floorplan/floorplan/<version>`
 
-It prints either that all files are identical, or which ones changed, are extra or are missing.
+It prints either that all files are identical, or which ones changed, are extra or are missing. OpenCode installs from a checkout you chose rather than from a marketplace, so there is no installed plugin folder to point that command at. Its two extra files are listed in `CHECKSUMS.txt` under `.opencode/`, and the skill is copied byte for byte, so compare them yourself:
+
+```bash
+sha256sum ~/.config/opencode/plugin/floorplan.js
+grep '\.opencode/' CHECKSUMS.txt
+```
 
 ## The honest limits
 
-- Claude Code and Codex install a plugin from its repository, and an update brings whatever the newest release contains, for this plugin as for any other. Releases are made only by the maintainer, and `main` is protected: its history can't be rewritten or deleted. Outside pull requests are reviewed before they're run or merged, and the checks above run on every one of them. Before you update, you can read the changes in the [changelog](../CHANGELOG.md) and verify the new version with its checksums.
-- Floorplan works by having Claude or Codex read your code to describe it. That goes to Anthropic or OpenAI under your account, like any other task you give them. See [Privacy and security](privacy-and-security.md).
+- Claude Code and Codex install a plugin from its repository, and an update brings whatever the newest release contains, for this plugin as for any other. Releases are made only by the maintainer, and `main` is protected: its history can't be rewritten or deleted. Outside pull requests are reviewed before they're run or merged, and the checks above run on every one of them. Before you update, you can read the changes in the [changelog](../CHANGELOG.md) and verify the new version with its checksums. OpenCode installs from a checkout you pick, and only changes when you run the installer again.
+- Floorplan works by having Claude, Codex or OpenCode read your code to describe it. That goes to Anthropic, OpenAI or whichever provider you connect under your account, like any other task you give them. See [Privacy and security](privacy-and-security.md).
 
 ## Found something?
 

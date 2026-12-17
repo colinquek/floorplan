@@ -147,6 +147,58 @@ test('--engine picks one CLI and never falls back to the other', async () => {
   assert.match(failure.message, /Codex not found/);
 });
 
+// OpenCode: `opencode run --format json`, resuming its own session, and read-only only because serve.mjs
+// sets FLOORPLAN_ASK for the shipped plugin to enforce (the CLI has no read-only sandbox flag).
+test('a map OpenCode built answers through OpenCode, read-only, and resumes its session', async () => {
+  const s = await serve({ FLOORPLAN_ENGINE: 'opencode', FLOORPLAN_OPENCODE: path.join(FAKE, 'fake-opencode.mjs') });
+  assert.equal(s.page.engine, 'opencode');
+  assert.equal(s.page.cli, true);
+
+  const events = await ask(s, 'How do refunds work?');
+  assert.deepEqual(pick(events, 'progress').map((p) => p.text), ['Searching the map for "refund"', 'Reading shop-api/routes/orders.js']);
+  const [answer] = pick(events, 'answer');
+  assert.equal(answer.title, 'Refunds');
+  assert.deepEqual(answer.items.map((i) => i.id), ['f:shop-api/routes/orders.js']);
+  assert.match(answer.session, /^ses_/);
+
+  const [call] = s.calls();
+  assert.equal(call.args[0], 'run');
+  assert.ok(call.args.includes('--format') && call.args[call.args.indexOf('--format') + 1] === 'json');
+  assert.equal(call.ask, '1', 'the read-only guard is triggered for Ask runs');
+  assert.match(call.input, /read-only/);
+  assert.match(call.input, /How do refunds work\?/);
+
+  // a follow-up resumes the same OpenCode session rather than carrying the transcript by hand
+  await ask(s, 'Who can ask for one?', answer.session);
+  const second = s.calls()[1];
+  assert.equal(second.args[second.args.indexOf('--session') + 1], answer.session);
+});
+
+test('OpenCode is never a silent fallback: a Claude-built map does not use OpenCode even if it is the only CLI', async () => {
+  // the map was built by Claude Code (before()); Claude and Codex are both missing, OpenCode is present.
+  // OpenCode must not be picked up as a fallback, so the map reports no CLI rather than answering via it.
+  const s = await serve({ FLOORPLAN_CLAUDE: path.join(root, 'no-such-cli'), FLOORPLAN_CODEX: path.join(root, 'no-such-cli'), FLOORPLAN_OPENCODE: path.join(FAKE, 'fake-opencode.mjs') });
+  assert.equal(s.page.engine, null, 'no engine is chosen');
+  assert.equal(s.page.cli, false);
+  const [failure] = pick(await ask(s, 'Anything?'), 'failure');
+  assert.equal(failure.code, 'cli_missing');
+});
+
+test('--engine opencode with OpenCode missing says so and does not fall back', async () => {
+  const s = await serve({ FLOORPLAN_ENGINE: 'opencode', FLOORPLAN_OPENCODE: path.join(root, 'no-such-cli'), FLOORPLAN_CLAUDE: path.join(FAKE, 'fake-claude.mjs') });
+  assert.equal(s.page.cli, false);
+  assert.equal(s.page.want, 'opencode');
+  const [failure] = pick(await ask(s, 'Anything?'), 'failure');
+  assert.equal(failure.code, 'cli_missing');
+  assert.match(failure.message, /OpenCode not found/);
+});
+
+test('a signed-out OpenCode says so, so the map can tell the person to sign in', async () => {
+  const s = await serve({ FLOORPLAN_ENGINE: 'opencode', FLOORPLAN_OPENCODE: path.join(FAKE, 'fake-opencode.mjs') });
+  const [failure] = pick(await ask(s, 'SIGNED-OUT question'), 'failure');
+  assert.equal(failure.code, 'not_logged_in');
+});
+
 // Windows: a newer npm install of Claude Code has the real program at <npm>/node_modules/@anthropic-ai/claude-code/bin/claude.exe, no cli.js, and only
 // shell shims beside it (the extensionless "claude" that `where claude` lists first, and claude.cmd), which can't be spawned. The server must use the real program.
 test('on Windows, a Claude Code npm install with only bin/claude.exe is found and run (not the shell shim)', { skip: process.platform !== 'win32' }, async () => {
