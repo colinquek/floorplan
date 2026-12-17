@@ -69,7 +69,7 @@ If you would rather not have it at all, delete `~/.config/opencode/plugin/floorp
 
 ## Checked on every change
 
-[`tests/supply-chain.test.mjs`](../tests/supply-chain.test.mjs) runs on every push and pull request, on Linux and Windows (and weekly on macOS). It fails if a change would:
+[`tests/supply-chain.test.mjs`](../tests/supply-chain.test.mjs) runs on **every** push and pull request, on Linux and Windows (and weekly on macOS). It fails if a change would:
 
 - add a hook, an MCP server, a dependency or an install script;
 - send a request anywhere other than the map's own server and the waitlist;
