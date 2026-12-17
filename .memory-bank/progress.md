@@ -2,10 +2,13 @@
 
 ## What works today
 
-- Upstream Floorplan 0.11.0 builds and maps codebases under Claude Code and Codex.
+- Upstream Floorplan 0.11.0 builds and maps codebases under Claude Code, Codex
+  and, in this fork, OpenCode.
 - `npm test` is the whole verification surface and runs on `node --test`.
-- The fork is a clean fast-forward of upstream, so any diff on this branch is
-  attributable to the OpenCode work.
+- The fork is two commits ahead of upstream `94f81b4`, so any diff on this branch
+  is attributable to the OpenCode work.
+- `.memory-bank/upstream-sync.md` is the runbook for carrying this forward across
+  upstream releases. Read it before any rebase.
 
 ## Status of the OpenCode work
 
@@ -18,20 +21,20 @@
 | Code changes | done |
 | Tests updated | done |
 | Docs written | done |
-| `CHECKSUMS.txt` regenerated | done |
+| `CHECKSUMS.txt` regenerated | done (63 files, `.opencode/` included) |
 | Full suite green | done (494 pass, 0 fail, 1 skip) |
-| Committed | not done |
+| Committed and pushed | done (`25dd013`, `54caaa6`) |
 
 ## What is left
 
-- Commit on `update_cq-for-opencode`. Nothing is committed yet; the whole change
-  is in the working tree (22 modified, 5 new).
+- Nothing on the port. Optional: a PR upstream, and structured answers for
+  OpenCode (which would re-enable blueprint **Change**).
 - `CHANGELOG.md` deliberately untouched. `tests/release.test.mjs` requires an
   entry matching the manifest version, so an entry means a version bump — the
   maintainer's call, not part of a feature branch.
-- Not validated: a real end-to-end Ask against the live OpenCode CLI after the
-  last `serve.mjs` edit (the error-shape change). Covered by the fake-CLI test
-  and was verified live earlier in the work.
+- Not re-verified since the last `serve.mjs` edit: a live end-to-end Ask against
+  the real CLI. Covered by the fake-CLI test and verified live earlier, but the
+  fake cannot catch an OpenCode-side change. Step 7 of upstream-sync.md covers it.
 
 ## What was built, and where it differed from the plan
 

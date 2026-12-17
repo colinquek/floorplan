@@ -1,17 +1,28 @@
 # Active Context
 
+## Start here
+
+- Work is **committed and pushed**: `25dd013` (the OpenCode port) and `54caaa6`
+  (memory bank plus a docs emphasis fix), on `update_cq-for-opencode`, base
+  `94f81b4` / tag `floorplan--v0.11.0`.
+- **Before syncing onto a new upstream release, read
+  [upstream-sync.md](upstream-sync.md) in full.** It holds the invariants, the
+  per-file conflict risk, the grep audit that catches what tests cannot, and the
+  OpenCode-version watch. A rebase done without it will look clean and be wrong.
+
 ## Current focus
 
-Implementation is complete and the suite is green (494 pass, 0 fail, 1 skip).
-Nothing is committed: the whole change sits in the working tree on
-`update_cq-for-opencode`, which is otherwise still at upstream `94f81b4`. The
-next action is a commit, then optionally a PR to upstream.
+Done and verified: full suite 494 pass, 0 fail, 1 skip; guardrail tests 38 pass;
+`CHECKSUMS.txt` matches the tree. No open work on the port itself.
 
 Changed: `agent.mjs`, `serve.mjs`, `viewer.html`, `open.mjs`, `build.mjs`,
 `SKILL.md`, `tools/checksums.mjs`, `agents/ask/supply-chain.test.mjs`,
 `CHECKSUMS.txt`, README and 10 files under `docs/`. New: `.opencode/`,
 `tools/install-opencode.mjs`, `docs/opencode.md`,
-`tests/fixtures/fake-cli/fake-opencode.mjs`, `.memory-bank/`.
+`tests/fixtures/fake-cli/fake-opencode.mjs`.
+
+Open, if ever picked up: structured answers for OpenCode via a registered answer
+tool, which is what would re-enable blueprint **Change**; and a PR upstream.
 
 ## Verified before planning
 
