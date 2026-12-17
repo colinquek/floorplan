@@ -8,10 +8,22 @@ shipped 0.12.0, bring our OpenCode support forward".
 Memory cannot make a rebase accurate. The tests can, and this repo already has
 them: `tests/supply-chain.test.mjs`, `tests/ask.test.mjs`, `tests/agents.test.mjs`
 and `tests/release.test.mjs` together assert every behaviour this fork added.
-A rebase is correct when those are green **and** the grep audit in step 5 is
+A rebase is correct when those are green **and** the host-string audit (step 5) is
 clean. Do not report a sync as done on the strength of "no conflicts" — a
 conflict-free rebase can still leave OpenCode half-wired, because git resolves
 text, not intent.
+
+## Two directions — know which one you are doing
+
+- **Pull upstream into the fork** (keep our fork current) — "The procedure" below.
+- **Push our work back upstream as a PR** (contribute OpenCode support) —
+  "Contributing our work back upstream" near the end. This is a different job: the
+  branch must be stripped of fork-only files first, and it is a one-way door once
+  the PR is public.
+
+If the request is "merge with upstream" or "get the latest", it is the first. If
+it is "open a PR", "contribute", or "rebase our changes into the upstream pull",
+it is the second.
 
 ## What this fork is, in one commit range
 
@@ -25,6 +37,19 @@ git fetch upstream --tags
 git log --oneline 94f81b4..upstream/main          # what actually changed
 git diff --name-only 94f81b4..upstream/main       # which files, for the table below
 ```
+
+If `94f81b4..upstream/main` is empty, upstream has not moved since our base —
+there is nothing to merge, and a rebase is a no-op. Confirm before doing anything:
+
+```bash
+git log --oneline -1 upstream/main                # compare with our base 94f81b4
+git describe --tags --abbrev=0 upstream/main      # newest release upstream reaches
+```
+
+Do **not** find the newest release with `git tag | tail`: tags sort lexically, so
+that returns `floorplan--v0.7.3`, not v0.11.0. Use `git tag --sort=-v:refname` or
+`git describe --tags` (verified: lexical `tail` gives 0.7.3, version sort gives
+0.11.0).
 
 Our work is everything after that base. To see exactly what must survive:
 
@@ -194,6 +219,48 @@ files or loosening the tests**:
 If you see those two tests red, first run `git ls-files .opencode` — it must show
 exactly `commands/floorplan.md` and `plugin/floorplan.js`. If it does, the tree is
 fine and the failures are the filter regressing, not a real dependency.
+
+## Contributing our work back upstream
+
+A different job from pulling upstream in. The fork branch **cannot be PR'd as-is**:
+commits `54caaa6` and `b2f9502` mix the feature with fork-only `.memory-bank/`
+files, so a PR from `update_cq-for-opencode` would drag the whole memory bank, the
+sync runbook and the audit tool into upstream. Build a clean branch instead.
+
+The fork-only files are exactly `.memory-bank/**`. Everything else is the feature.
+Verified split: 28 feature files, 10 memory-bank files.
+
+```bash
+git fetch upstream
+git checkout -b feature/opencode-host upstream/main
+# take every changed file EXCEPT the memory bank, as one staged snapshot
+git checkout update_cq-for-opencode -- . ':(exclude).memory-bank'
+git diff --cached --name-only | grep .memory-bank && echo "LEAK — stop" || echo "clean"
+```
+
+That yields a single staged diff of the 28 feature files with no history and no
+memory bank. Review it, then commit once (or split into the logical commits the
+fork already has) and push to `origin`:
+
+```bash
+git commit -S          # message: the OpenCode feature, not the fork bookkeeping
+git push -u origin feature/opencode-host
+```
+
+Open the PR against `haydenschmitty/floorplan` `main` from the GitHub web UI (the
+`gh` CLI is not installed here). Before opening:
+
+- Re-run the guardrail tests and `node tools/checksums.mjs --check .` on the clean
+  branch — it must pass without the memory bank present, since upstream won't have it.
+- Expect the maintainer to ask for a `CHANGELOG.md` entry. Upstream's convention is
+  one entry per release version; adding one here means bumping the manifest version,
+  which is the maintainer's call — raise it in the PR rather than guessing a number.
+- A PR is a one-way door: once public, the fork's approach, the guard plugin and the
+  "no hooks" narrowing are visible to the upstream maintainer. Confirm that is wanted
+  before pushing.
+
+After the PR, keep developing on `update_cq-for-opencode` as before; the clean
+branch is a throwaway export, not where work continues.
 
 ## Things deliberately not done, so do not "fix" them
 
