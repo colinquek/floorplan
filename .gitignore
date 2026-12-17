@@ -5,6 +5,14 @@ CLAUDE.local.md
 # A floorplan made of this repo itself (root only: skills/floorplan/ is the plugin)
 /floorplan/
 
+# OpenCode writes these for itself whenever it runs in a folder, including a checkout of this repo.
+# They are its own state, never files the plugin ships. The .opencode/ that DOES ship is the skill's
+# guard plugin and command; those are tracked, and a test asserts these four paths stay out.
+.opencode/node_modules/
+.opencode/package.json
+.opencode/package-lock.json
+.opencode/.gitignore
+
 # OS and editor clutter
 .DS_Store
 Thumbs.db

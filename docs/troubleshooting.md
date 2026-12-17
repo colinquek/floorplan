@@ -30,8 +30,8 @@ With Claude Code, update the map (`claude plugin update floorplan@floorplan`, th
 ### `node` isn't recognized
 Install [Node.js](https://nodejs.org) 18 or newer, then start a new session so Claude Code, Codex or OpenCode picks it up.
 
-### Claude or Codex keeps asking to run `node` scripts
-In Claude Code, Floorplan pre-approves its own scripts while it's running, but it may still ask in some setups. Choose the option to always allow them for this project. Codex asks according to your approval settings; allowing Floorplan's `node` scripts for the project stops the prompts.
+### Claude, Codex or OpenCode keeps asking to run `node` scripts
+In Claude Code, Floorplan pre-approves its own scripts while it's running, but it may still ask in some setups. Choose the option to always allow them for this project. Codex asks according to your approval settings; allowing Floorplan's `node` scripts for the project stops the prompts. OpenCode runs them as ordinary commands, so allow them when it asks, or add them to your OpenCode permissions.
 
 ### The skill doesn't show up
 Plugins load when a session starts, so start a new one after installing. Check that it's installed and enabled:

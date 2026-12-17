@@ -10,11 +10,17 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { REPO, SKILL } from './helpers.mjs';
 
-/** Relative paths of every file under dir, with forward slashes, leaving out git's own folder and installs. */
+/**
+ * Relative paths of every file under dir, with forward slashes, leaving out git's own folder and installs.
+ * `.opencode/` also holds files OpenCode writes for itself whenever it runs in a folder — its own
+ * node_modules, package.json and lockfile. They are not ours and cannot ship (the test on the OpenCode
+ * package asserts they are git-ignored), so they are left out here rather than tripping the checks below.
+ */
+const OPENCODE_OWNED = /^\.opencode\/(node_modules\/|package\.json$|package-lock\.json$|\.gitignore$)/;
 const allFiles = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
   .filter((e) => e.isFile())
   .map((e) => path.relative(dir, path.join(e.parentPath ?? e.path, e.name)).replace(/\\/g, '/'))
-  .filter((f) => !/^(\.git|node_modules)\//.test(f));
+  .filter((f) => !/^(\.git|node_modules)\//.test(f) && !OPENCODE_OWNED.test(f));
 const UPDATE = 'If this is intended, update tests/supply-chain.test.mjs and docs/is-it-safe.md together.';
 const rel = (f) => path.relative(SKILL, f).replace(/\\/g, '/');
 const read = (f) => fs.readFileSync(f, 'utf8');
@@ -187,7 +193,13 @@ test('checksums tell an exact copy of a release from a changed one', async () =>
 // only ever refuses, never acts.
 test('the OpenCode package is a read-only guard and nothing else', async () => {
   const dir = path.join(REPO, '.opencode');
-  assert.deepEqual(allFiles(dir).sort(), ['commands/floorplan.md', 'plugin/floorplan.js'], `files installed for OpenCode. ${UPDATE}`);
+  // What a release actually ships is what git tracks, not what is on disk: running `opencode` in a
+  // checkout drops its own node_modules/, package.json and package-lock.json here. Those are git-ignored
+  // (see .gitignore) and must never ship, so assert on the tracked set — a committed lockfile would fail here.
+  const { execFileSync } = await import('node:child_process');
+  const tracked = execFileSync('git', ['ls-files', '.opencode'], { cwd: REPO, encoding: 'utf8' })
+    .split('\n').filter(Boolean).map((f) => f.replace(/^\.opencode\//, '')).sort();
+  assert.deepEqual(tracked, ['commands/floorplan.md', 'plugin/floorplan.js'], `files git would ship for OpenCode. ${UPDATE}`);
   const src = read(path.join(dir, 'plugin', 'floorplan.js'));
   assert.deepEqual([...src.matchAll(/\b(spawn|exec|execFileSync|eval|fetch|import)\s*\(/g)].map((m) => m[1]), [], `the guard starts nothing, fetches nothing and evaluates nothing. ${UPDATE}`);
   assert.doesNotMatch(src, /\brequire\s*\(|from\s+['"]node:/, `the guard imports nothing. ${UPDATE}`);

@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // what the plugin runs from: the skill, the plugin manifests and the marketplaces that point at them
 const PARTS = ['skills', '.claude-plugin', '.codex-plugin', '.agents', '.opencode', 'package.json'];
+// OpenCode writes these into .opencode/ whenever it runs in a folder, including a checkout of this repo.
+// They are its own state, not files the plugin runs from, and its package-lock.json is not ours.
+const OPENCODE_OWNED = /^\.opencode\/(node_modules\/|package\.json$|package-lock\.json$|\.gitignore$)/;
 const li = process.argv.indexOf('--list');
 const OUT = li > 0 ? path.resolve(process.argv[li + 1]) : path.join(REPO, 'CHECKSUMS.txt');
 
@@ -21,7 +24,9 @@ function list(root) {
     if (!fs.existsSync(p)) continue;
     if (fs.statSync(p).isFile()) { out.push(part); continue; }
     for (const e of fs.readdirSync(p, { recursive: true, withFileTypes: true })) {
-      if (e.isFile()) out.push(path.relative(root, path.join(e.parentPath ?? e.path, e.name)).replace(/\\/g, '/'));
+      if (!e.isFile()) continue;
+      const rel = path.relative(root, path.join(e.parentPath ?? e.path, e.name)).replace(/\\/g, '/');
+      if (!OPENCODE_OWNED.test(rel)) out.push(rel);
     }
   }
   return out.sort();
